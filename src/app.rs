@@ -40,6 +40,13 @@ pub fn run_app(
 
     loop {
         // Refresh data (keep it cheap; process refresh only when on the processes screen)
+        // Drain the background update-check result if it has landed.
+        if let Ok(mut g) = app.update_result.try_lock() {
+            if let Some(st) = g.take() {
+                app.update = st;
+            }
+        }
+
         if last_tick.elapsed() >= tick_rate {
             let refresh_processes = if matches!(app.screen, Screen::Processes) {
                 true
