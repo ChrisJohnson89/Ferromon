@@ -190,6 +190,18 @@ fn install_path_user() -> Option<PathBuf> {
     Some(PathBuf::from(home).join(".local").join("bin").join("ferro"))
 }
 
+// Resolve where to install the update. Prefer replacing the running binary so
+// that installs to /usr/local/bin (or anywhere else) update in-place. Fall
+// back to ~/.local/bin/ferro when current_exe() is unavailable.
+fn resolve_install_path() -> Option<PathBuf> {
+    if let Ok(exe) = std::env::current_exe() {
+        if exe.is_absolute() && exe.parent().is_some() {
+            return Some(exe);
+        }
+    }
+    install_path_user()
+}
+
 fn download_bytes(url: &str) -> Result<Vec<u8>, String> {
     let resp = ureq::get(url)
         .set("User-Agent", "ferromon")
@@ -284,7 +296,8 @@ pub fn perform_self_update(latest_tag: &str) -> Result<String, String> {
 
     let ferro_bytes = ferro_bytes.ok_or_else(|| "missing ferro in archive".to_string())?;
 
-    let dst = install_path_user().ok_or_else(|| "HOME not set".to_string())?;
+    let dst = resolve_install_path()
+        .ok_or_else(|| "could not determine install path".to_string())?;
     let dir = dst
         .parent()
         .ok_or_else(|| "invalid install destination".to_string())?;

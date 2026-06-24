@@ -10,6 +10,7 @@ mod utils;
 
 use std::io;
 use std::process;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossterm::cursor::Show;
@@ -115,7 +116,16 @@ fn run() -> Result<(), String> {
         ..Default::default()
     };
 
-    app.update = check_update(load_update_cache());
+    // Load the on-disk cache immediately (just a file read).
+    let cached = load_update_cache();
+    app.update = cached.clone();
+
+    // Run the actual network check in the background so the TUI starts instantly.
+    let update_slot = Arc::clone(&app.update_result);
+    std::thread::spawn(move || {
+        let st = check_update(cached);
+        *update_slot.lock().unwrap() = Some(st);
+    });
 
     let out = run_app(
         &mut terminal,

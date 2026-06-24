@@ -391,6 +391,7 @@ pub struct AppState {
     pub dump_snapshot: bool,
 
     pub update: UpdateState,
+    pub update_result: Arc<Mutex<Option<UpdateState>>>,
     pub do_update: bool,
 }
 
@@ -439,6 +440,7 @@ impl Default for AppState {
             tick_ms: 500,
             dump_snapshot: false,
             update: UpdateState::default(),
+            update_result: Arc::new(Mutex::new(None)),
             do_update: false,
         }
     }
