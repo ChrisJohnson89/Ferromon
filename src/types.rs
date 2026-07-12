@@ -142,6 +142,20 @@ pub struct LogState {
     pub inner: Arc<Mutex<LogStateInner>>,
 }
 
+#[derive(Clone, Default)]
+pub struct DashFsState {
+    pub inner: Arc<Mutex<DashFsInner>>,
+}
+
+// Results from the background dashboard fs sweep (df + quick dir scan);
+// fields are Options so the UI thread can drain them with take().
+#[derive(Default)]
+pub struct DashFsInner {
+    pub running: bool,
+    pub mount_rows: Option<Vec<DiskRow>>,
+    pub dir_sizes: Option<Vec<String>>,
+}
+
 #[derive(Default)]
 pub struct DiskScanState {
     pub running: bool,
@@ -351,6 +365,9 @@ pub struct AppState {
     pub proc_scroll: u16,
     pub proc_search: String,
     pub proc_search_active: bool,
+    // (pid, name) of the highlighted row, as last rendered. Kill/restart act on
+    // this so the target always matches what the user sees on screen.
+    pub proc_selected: Option<(i32, String)>,
     pub proc_kill_confirm: Option<(i32, String)>,
     pub proc_restart_confirm: Option<(i32, String, std::path::PathBuf, Vec<String>)>,
 
@@ -384,6 +401,7 @@ pub struct AppState {
     pub dash_last_history_at: Option<Instant>,
     pub dash_last_io_at: Option<Instant>,
     pub dash_diskstats_prev: HashMap<String, (u64, u64)>,
+    pub dash_fs: DashFsState,
     pub dash_show_all_mounts: bool,
     pub hostname: String,
     pub footer_tip_idx: u8,
@@ -404,6 +422,7 @@ impl Default for AppState {
             proc_scroll: 0,
             proc_search: String::new(),
             proc_search_active: false,
+            proc_selected: None,
             proc_kill_confirm: None,
             proc_restart_confirm: None,
             disk_target: DiskTarget::default(),
@@ -434,6 +453,7 @@ impl Default for AppState {
             dash_last_history_at: None,
             dash_last_io_at: None,
             dash_diskstats_prev: HashMap::new(),
+            dash_fs: DashFsState::default(),
             dash_show_all_mounts: true,
             hostname: System::host_name().unwrap_or_else(|| "unknown".to_string()),
             footer_tip_idx: 0,

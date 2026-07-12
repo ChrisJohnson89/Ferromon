@@ -1,29 +1,25 @@
-use std::time::{Duration, Instant};
-
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::prelude::Alignment;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Sparkline, Table, Wrap};
-use sysinfo::{Disks, System};
+use sysinfo::System;
 
-use crate::system::{
-    collect_mount_rows, dash_target_path, disks_table_filtered, format_memory_pressure,
-    format_top_processes, format_uptime, scan_dir_quick,
-};
-use crate::types::{AppState, ProcSort, VmSnapshot};
+use crate::system::format_uptime;
+use crate::types::{AppState, VmSnapshot};
 use crate::ui::common::render_detail_panel;
 use crate::utils::{
     color_for_pct, format_bytes, format_rate, history_average, history_peak, trim_to,
 };
 
+// The dashboard caches (mount rows, dir sizes, top-process lists) are filled by
+// the background fs sweep in app.rs; this function only reads app state.
 pub fn render_dashboard(
     frame: &mut ratatui::Frame,
     area: Rect,
     vm: &VmSnapshot,
     app: &mut AppState,
     system: &System,
-    disks: &Disks,
 ) {
     let panels = Layout::default()
         .direction(Direction::Horizontal)
@@ -33,30 +29,6 @@ pub fn render_dashboard(
             Constraint::Percentage(33),
         ])
         .split(area);
-
-    // --- dashboard quick-overview cache ---
-    // Keep this screen cheap: do tiny scans occasionally, not every frame.
-    let now = Instant::now();
-    let need_fs = match app.dash_last_fs_at {
-        Some(t) => t.elapsed() >= Duration::from_secs(5),
-        None => true,
-    };
-
-    if need_fs {
-        app.dash_top_cpu = format_top_processes(system, ProcSort::Cpu, 20);
-        app.dash_top_mem = format_top_processes(system, ProcSort::Mem, 20);
-        app.dash_mem_pressure = format_memory_pressure(system, 5);
-        app.dash_mount_rows = collect_mount_rows(12, app.dash_show_all_mounts)
-            .unwrap_or_else(|| disks_table_filtered(disks, 12, app.dash_show_all_mounts));
-        let (label, path) = dash_target_path(app.dash_dir_target);
-        app.dash_dir_sizes = scan_dir_quick(&path, 6);
-        if !app.dash_dir_sizes.is_empty() {
-            app.dash_dir_sizes.insert(0, label);
-        } else {
-            app.dash_dir_sizes = vec![label, "(no entries)".to_string()];
-        }
-        app.dash_last_fs_at = Some(now);
-    }
 
     // CPU
     let cpu_block = Block::default()

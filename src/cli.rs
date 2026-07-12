@@ -28,7 +28,9 @@ pub fn parse_args() -> Result<Args, String> {
             _ if a.starts_with('-') => {
                 return Err(format!("unknown option: {a}"));
             }
-            _ => {}
+            _ => {
+                return Err(format!("unexpected argument: {a}"));
+            }
         }
         i += 1;
     }

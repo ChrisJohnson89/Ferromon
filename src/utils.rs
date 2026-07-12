@@ -47,12 +47,14 @@ pub fn history_average(history: &VecDeque<u16>) -> f64 {
 // ── String helpers ────────────────────────────────────────────────────────────
 
 pub fn trim_to(s: &str, max: usize) -> String {
-    if s.len() <= max {
+    if s.chars().count() <= max {
         s.to_string()
     } else if max <= 1 {
         "…".to_string()
     } else {
-        format!("{}…", &s[..max - 1])
+        let mut out: String = s.chars().take(max - 1).collect();
+        out.push('…');
+        out
     }
 }
 
@@ -106,5 +108,25 @@ pub fn centered_rect(width: u16, height: u16, area: Rect) -> Rect {
         y,
         width: width.min(area.width),
         height: height.min(area.height),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trim_to_handles_multibyte_names() {
+        assert_eq!(trim_to("héllo wörld", 6), "héllo…");
+        assert_eq!(trim_to("日本語のプロセス名", 4), "日本語…");
+        assert_eq!(trim_to("café", 10), "café");
+        assert_eq!(trim_to("ab", 1), "…");
+        assert_eq!(trim_to("", 5), "");
+    }
+
+    #[test]
+    fn trim_to_ascii_unchanged() {
+        assert_eq!(trim_to("firefox", 7), "firefox");
+        assert_eq!(trim_to("firefox-esr", 8), "firefox…");
     }
 }
