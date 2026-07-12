@@ -303,15 +303,19 @@ fn fallback_syslog(
         lines.retain(|line| line.contains(unit));
     }
 
-    let needle = match severity {
-        LogSeverity::Errors => Some("err"),
-        LogSeverity::Warnings => Some("warn"),
+    let keywords: Option<&[&str]> = match severity {
+        LogSeverity::Errors => Some(&["err", "error", "crit", "critical", "alert", "emerg"]),
+        LogSeverity::Warnings => Some(&["warn", "warning"]),
         LogSeverity::Info => None,
         LogSeverity::Debug => None,
     };
-    if let Some(needle) = needle {
-        let needle = needle.to_string();
-        lines.retain(|line| line.to_lowercase().contains(&needle));
+    if let Some(keywords) = keywords {
+        // Match whole tokens so lines like "transferred" don't count as errors.
+        lines.retain(|line| {
+            line.to_ascii_lowercase()
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|token| keywords.contains(&token))
+        });
     }
 
     Ok((format!("syslog ({syslog_path})"), lines))

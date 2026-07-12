@@ -79,10 +79,13 @@ pub fn render_processes(
     let inner = block.inner(area);
 
     let visible = (inner.height.saturating_sub(2)) as usize; // table header + footer-ish
-    let offset = app.proc_scroll as usize;
-    let offset = offset.min(procs.len().saturating_sub(1));
+    let offset = (app.proc_scroll as usize).min(procs.len().saturating_sub(1));
+    app.proc_scroll = offset as u16;
 
     let slice = &procs[offset..procs.len().min(offset + visible.max(1))];
+    // Record the highlighted row; kill/restart act on this so they always
+    // target exactly what is shown.
+    app.proc_selected = slice.first().map(|p| (p.pid, p.name.clone()));
 
     // Calculate available width for process name column
     let show_swap = matches!(app.proc_sort, ProcSort::Swap);

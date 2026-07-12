@@ -167,7 +167,7 @@ pub fn check_update(mut st: UpdateState) -> UpdateState {
             match parsed {
                 Ok(r) => {
                     st.latest_tag = Some(r.tag_name.clone());
-                    st.available = r.tag_name.trim_start_matches('v') != VERSION;
+                    st.available = is_newer_version(&r.tag_name, VERSION);
                     st.error = None;
                 }
                 Err(e) => {
@@ -183,6 +183,22 @@ pub fn check_update(mut st: UpdateState) -> UpdateState {
     st.last_checked_at = Some(std::time::SystemTime::now());
     save_update_cache(&st);
     st
+}
+
+// Parse a "YYYY.M.P"-style version (optionally "v"-prefixed) into numeric parts.
+fn parse_version(v: &str) -> Option<Vec<u64>> {
+    let v = v.trim().trim_start_matches('v');
+    let parts: Option<Vec<u64>> = v.split('.').map(|p| p.parse::<u64>().ok()).collect();
+    parts.filter(|p| !p.is_empty())
+}
+
+// True only when the release is strictly newer than the running binary, so a
+// local dev build or newer version never prompts a downgrade.
+pub fn is_newer_version(latest_tag: &str, current: &str) -> bool {
+    match (parse_version(latest_tag), parse_version(current)) {
+        (Some(latest), Some(current)) => latest > current,
+        _ => latest_tag.trim().trim_start_matches('v') != current,
+    }
 }
 
 fn install_path_user() -> Option<PathBuf> {
@@ -296,15 +312,44 @@ pub fn perform_self_update(latest_tag: &str) -> Result<String, String> {
 
     let ferro_bytes = ferro_bytes.ok_or_else(|| "missing ferro in archive".to_string())?;
 
-    let dst = resolve_install_path()
-        .ok_or_else(|| "could not determine install path".to_string())?;
+    let primary =
+        resolve_install_path().ok_or_else(|| "could not determine install path".to_string())?;
+
+    let dst = match install_binary(&primary, &ferro_bytes) {
+        Ok(()) => primary,
+        Err(primary_err) => {
+            // Typically the running binary lives somewhere root-owned like
+            // /usr/local/bin; fall back to the per-user location.
+            let fallback = install_path_user()
+                .filter(|p| p != &primary)
+                .ok_or_else(|| primary_err.clone())?;
+            install_binary(&fallback, &ferro_bytes).map_err(|fallback_err| {
+                format!(
+                    "install to {} failed ({primary_err}); fallback to {} failed: {fallback_err}",
+                    primary.display(),
+                    fallback.display()
+                )
+            })?;
+            fallback
+        }
+    };
+
+    Ok(format!(
+        "Updated to {} (installed to {})
+If this isn't on PATH, add ~/.local/bin to PATH.",
+        latest_tag,
+        dst.display()
+    ))
+}
+
+fn install_binary(dst: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     let dir = dst
         .parent()
         .ok_or_else(|| "invalid install destination".to_string())?;
     fs::create_dir_all(dir).map_err(|e| format!("mkdir failed: {e}"))?;
 
     let tmp = dst.with_extension("new");
-    fs::write(&tmp, &ferro_bytes).map_err(|e| format!("write failed: {e}"))?;
+    fs::write(&tmp, bytes).map_err(|e| format!("write failed: {e}"))?;
 
     #[cfg(unix)]
     {
@@ -316,12 +361,29 @@ pub fn perform_self_update(latest_tag: &str) -> Result<String, String> {
         fs::set_permissions(&tmp, perm).map_err(|e| format!("chmod failed: {e}"))?;
     }
 
-    fs::rename(&tmp, &dst).map_err(|e| format!("install failed: {e}"))?;
+    fs::rename(&tmp, dst).map_err(|e| format!("install failed: {e}"))
+}
 
-    Ok(format!(
-        "Updated to {} (installed to {})
-If this isn't on PATH, add ~/.local/bin to PATH.",
-        latest_tag,
-        dst.display()
-    ))
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn newer_release_is_available() {
+        assert!(is_newer_version("v2026.7.1", "2026.6.5"));
+        assert!(is_newer_version("2026.6.10", "2026.6.9"));
+    }
+
+    #[test]
+    fn same_or_older_release_is_not_available() {
+        assert!(!is_newer_version("v2026.6.5", "2026.6.5"));
+        assert!(!is_newer_version("v2026.5.9", "2026.6.5"));
+        assert!(!is_newer_version("v2026.6.5", "2026.7.0"));
+    }
+
+    #[test]
+    fn unparseable_versions_fall_back_to_inequality() {
+        assert!(is_newer_version("vNEXT", "2026.6.5"));
+        assert!(!is_newer_version("v2026.6.5-rc1", "2026.6.5-rc1"));
+    }
 }
